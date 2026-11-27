@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BillBox - subscription billing, simplified</title>
+<style>
+:root{--bg:#f6f3ec;--paper:#fffdf8;--ink:#1d1d22;--muted:#6e6a60;--line:#e4dfd2;--green:#0f766e;--greenbg:#d9efe9;--amber:#b45309;--amberbg:#fdebcf;--red:#b91c1c;--redbg:#fbdcdc}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;line-height:1.5}
+header{background:var(--paper);border-bottom:1px solid var(--line);position:sticky;top:0;z-index:5}
+.bar{max-width:1040px;margin:0 auto;padding:14px 20px;display:flex;align-items:center;gap:24px;flex-wrap:wrap}
+.logo{font-family:Georgia,"Times New Roman",serif;font-size:24px;font-weight:700;letter-spacing:-.3px}
+.logo span{color:var(--green)}
+nav{display:flex;gap:6px;flex-wrap:wrap}
+.tab{background:none;border:0;padding:8px 14px;border-radius:99px;font-size:14px;color:var(--muted);cursor:pointer;font-weight:500}
+.tab.on{background:var(--ink);color:#fff}
+main{max-width:1040px;margin:0 auto;padding:24px 20px 40px}
+h1{font-family:Georgia,serif;font-size:28px;margin:0 0 4px;font-weight:700}
+.lead{color:var(--muted);margin:0 0 20px;font-size:14px}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:14px;margin-bottom:18px}
+.card{background:var(--paper);border:1px solid var(--line);border-radius:6px;padding:18px;box-shadow:0 1px 0 #ece6d6}
+.lbl{font-size:11px;letter-spacing:1px;text-transform:uppercase;color:var(--muted);font-weight:600}
+.big{font-family:Georgia,serif;font-size:30px;font-weight:700;margin-top:6px}
+.sub{font-size:13px;color:var(--muted)}
+.two{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);gap:14px}
+@media(max-width:760px){.two{grid-template-columns:1fr}.big{font-size:26px}}
+h2{font-family:Georgia,serif;font-size:18px;margin:0 0 14px}
+.wrap{overflow-x:auto}
+table{width:100%;border-collapse:collapse;font-size:14px}
+th{text-align:left;font-size:11px;letter-spacing:.8px;text-transform:uppercase;color:var(--muted);padding:8px 10px;border-bottom:2px solid var(--ink);white-space:nowrap}
+td{padding:10px;border-bottom:1px solid var(--line)}
+td.n,th.n{text-align:right;white-space:nowrap}
+.pill{display:inline-block;padding:2px 10px;border-radius:99px;font-size:12px;font-weight:600}
+.paid,.active{background:var(--greenbg);color:var(--green)}
+.pending{background:var(--amberbg);color:var(--amber)}
+.failed,.cancelled{background:var(--redbg);color:var(--red)}
+.chips{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px}
+.chip{border:1px solid var(--line);background:var(--paper);border-radius:99px;padding:6px 14px;font-size:13px;cursor:pointer}
+.chip.on{background:var(--green);border-color:var(--green);color:#fff}
+.btn{background:var(--green);color:#fff;border:0;border-radius:6px;padding:6px 12px;font-size:13px;font-weight:600;cursor:pointer}
+.btn.done{background:#e8e3d4;color:var(--muted);cursor:default}
+.mix{margin-bottom:14px}.mix .row{display:flex;justify-content:space-between;font-size:14px;margin-bottom:4px}
+.track{height:8px;background:#ece6d6;border-radius:4px;overflow:hidden}.track i{display:block;height:100%;background:var(--green)}
+.leg{display:flex;gap:14px;font-size:12px;color:var(--muted);margin-top:8px;flex-wrap:wrap}.leg b{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:5px}
+.note{font-size:12px;color:var(--muted);margin-top:22px;border-top:1px solid var(--line);padding-top:12px}
+.err{background:var(--redbg);color:var(--red);padding:14px;border-radius:6px}
+.empty{color:var(--muted);padding:18px 0}
+</style>
+</head>
+<body>
+<header><div class="bar"><div class="logo">Bill<span>Box</span></div>
+<nav id="nav"></nav></div></header>
+<main id="main"><p class="lead">Loading from the database...</p></main>
+<script>
+var SB_URL='https://exvunslotoegkdormwsk.supabase.co';
+var SB_KEY='sb_publishable_dYoAeuVNOWxhR7fnb9IKDQ_cm9P5UT8';
+var TABS=[['overview','Overview'],['invoices','Invoices'],['reminders','Reminders'],['customers','Customers']];
+var state={tab:'overview',filter:'all',sent:{}};var D=null;
+var MN=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+function sb(p){return fetch(SB_URL+'/rest/v1/'+p,{headers:{apikey:SB_KEY}}).then(function(r){if(!r.ok)throw new Error(r.status);return r.json()})}
+function inr(n){return 'Rs '+Math.round(n).toLocaleString('en-IN')}
+function esc(s){return String(s).replace(/[&<>"]/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]})}
+function prep(r){
+  var plan={},cust={},sub={};
+  r.plans.forEach(function(p){plan[p.plan_id]=p});
+  r.customers.forEach(function(c){cust[c.customer_id]=c});
+  r.subscriptions.forEach(function(s){sub[s.subscription_id]=s});
+  var inv=r.invoices.map(function(i){var s=sub[i.subscription_id],c=cust[s.customer_id],p=plan[s.plan_id];
+    return{id:i.invoice_id,date:i.invoice_date,total:Number(i.total_inr),amount:Number(i.amount_inr),status:i.payment_status,cust:c.customer_name,city:c.city,plan:p.plan_name,subStatus:s.status}});
+  inv.sort(function(a,b){return a.date<b.date?1:a.date>b.date?-1:(a.id<b.id?1:-1)});
+  var subs=r.subscriptions.map(function(s){var c=cust[s.customer_id],p=plan[s.plan_id];
+    var billed=0;inv.forEach(function(i){if(i.cust===c.customer_name&&i.status==='paid')billed+=i.total});
+    return{cust:c.customer_name,city:c.city,plan:p.plan_name,price:Number(p.monthly_price_inr),status:s.status,start:s.start_date,billed:billed}});
+  return{plans:r.plans,inv:inv,subs:subs};
+}
+function money(inv,st){return inv.filter(function(i){return i.status===st}).reduce(function(a,i){return a+i.total},0)}
+function overview(){
+  var act=D.subs.filter(function(s){return s.status==='active'});
+  var mrr=act.reduce(function(a,s){return a+s.price},0);
+  var att=D.inv.filter(function(i){return i.status!=='paid'});
+  var attAmt=att.reduce(function(a,i){return a+i.total},0);
+  var months=[];D.inv.forEach(function(i){var m=i.date.slice(0,7);if(months.indexOf(m)<0)months.push(m)});months.sort();
+  var data=months.map(function(m){var o={m:m,paid:0,pending:0,failed:0};D.inv.forEach(function(i){if(i.date.slice(0,7)===m)o[i.status]+=i.total});return o});
+  var mx=Math.max.apply(null,data.map(function(d){return d.paid+d.pending+d.failed}))||1;
+  var W=520,H=230,pl=10,pb=28,bw=Math.min(56,(W-pl*2)/data.length-14),svg='<svg viewBox="0 0 '+W+' '+H+'" width="100%" role="img" aria-label="Monthly billing by payment status">';
+  data.forEach(function(d,k){var x=pl+(W-pl*2)/data.length*(k+.5)-bw/2,y=H-pb;
+    [['paid','#0f766e'],['pending','#d97706'],['failed','#b91c1c']].forEach(function(p){var h=d[p[0]]/mx*(H-pb-24);if(h>0){y-=h;svg+='<rect x="'+x+'" y="'+y+'" width="'+bw+'" height="'+h+'" fill="'+p[1]+'" rx="2"/>'}});
+    svg+='<text x="'+(x+bw/2)+'" y="'+(H-10)+'" text-anchor="middle" font-size="12" fill="#6e6a60">'+MN[Number(d.m.slice(5,7))-1]+'</text>';
+    svg+='<text x="'+(x+bw/2)+'" y="'+(y-6)+'" text-anchor="middle" font-size="11" fill="#1d1d22">'+Math.round((d.paid+d.pending+d.failed)/1000)+'k</text>'});
+  svg+='</svg>';
+  var cnt={};act.forEach(function(s){cnt[s.plan]=(cnt[s.plan]||0)+1});
+  var mix=D.plans.map(function(p){var n=cnt[p.plan_name]||0;return'<div class="mix"><div class="row"><span>'+esc(p.plan_name)+' <span class="sub">'+inr(p.monthly_price_inr)+'/mo</span></span><b>'+n+'</b></div><div class="track"><i style="width:'+(act.length?n/act.length*100:0)+'%"></i></div></div>'}).join('');
+  return'<h1>Overview</h1><p class="lead">Subscriptions, billing and payments at a glance.</p>'+
+  '<div class="kpis"><div class="card"><div class="lbl">Monthly recurring revenue</div><div class="big">'+inr(mrr)+'</div><div class="sub">before 18% GST</div></div>'+
+  '<div class="card"><div class="lbl">Active subscribers</div><div class="big">'+act.length+'</div><div class="sub">'+(D.subs.length-act.length)+' cancelled</div></div>'+
+  '<div class="card"><div class="lbl">Collected</div><div class="big">'+inr(money(D.inv,'paid'))+'</div><div class="sub">paid invoices incl. GST</div></div>'+
+  '<div class="card"><div class="lbl">Needs attention</div><div class="big" style="color:#b45309">'+att.length+'</div><div class="sub">'+inr(attAmt)+' pending or failed</div></div></div>'+
+  '<div class="two"><div class="card"><h2>Billed per month</h2>'+svg+'<div class="leg"><span><b style="background:#0f766e"></b>Paid</span><span><b style="background:#d97706"></b>Pending</span><span><b style="background:#b91c1c"></b>Failed</span></div></div>'+
+  '<div class="card"><h2>Active plans</h2>'+mix+'</div></div>';
+}
+function invTable(list,withBtn){
+  if(!list.length)return'<div class="empty">Nothing here.</div>';
+  return'<div class="wrap"><table><thead><tr><th>Invoice</th><th>Customer</th><th>Plan</th><th>Date</th><th class="n">Total</th><th>Status</th>'+(withBtn?'<th></th>':'')+'</tr></thead><tbody>'+
+  list.map(function(i){return'<tr><td>'+i.id+'</td><td>'+esc(i.cust)+'</td><td>'+i.plan+'</td><td>'+i.date+'</td><td class="n">'+inr(i.total)+'</td><td><span class="pill '+i.status+'">'+i.status+'</span></td>'+
+    (withBtn?'<td class="n">'+(state.sent[i.id]?'<button class="btn done" disabled>Reminder queued</button>':'<button class="btn" data-send="'+i.id+'">Send reminder</button>')+'</td>':'')+'</tr>'}).join('')+'</tbody></table></div>';
+}
+function invoices(){
+  var f=state.filter,list=D.inv.filter(function(i){return f==='all'||i.status===f});
+  var chips=['all','paid','pending','failed'].map(function(s){return'<button class="chip'+(f===s?' on':'')+'" data-filter="'+s+'">'+s[0].toUpperCase()+s.slice(1)+'</button>'}).join('');
+  return'<h1>Invoices</h1><p class="lead">'+D.inv.length+' invoices. 18% GST included in the total.</p><div class="chips">'+chips+'</div><div class="card">'+invTable(list,false)+'</div>';
+}
+function reminders(){
+  var list=D.inv.filter(function(i){return i.status!=='paid'});
+  return'<h1>Payment reminders</h1><p class="lead">Unpaid invoices. Send a reminder in one click.</p><div class="card">'+invTable(list,true)+'</div>';
+}
+function customers(){
+  var list=D.subs.slice().sort(function(a,b){return b.billed-a.billed});
+  return'<h1>Customers</h1><p class="lead">'+D.subs.length+' customers, sorted by amount paid.</p><div class="card"><div class="wrap"><table><thead><tr><th>Customer</th><th>City</th><th>Plan</th><th>Status</th><th class="n">Paid so far</th></tr></thead><tbody>'+
+  list.map(function(s){return'<tr><td>'+esc(s.cust)+'</td><td>'+esc(s.city)+'</td><td>'+s.plan+'</td><td><span class="pill '+s.status+'">'+s.status+'</span></td><td class="n">'+inr(s.billed)+'</td></tr>'}).join('')+'</tbody></table></div></div>';
+}
+function render(){
+  document.getElementById('nav').innerHTML=TABS.map(function(t){return'<button class="tab'+(state.tab===t[0]?' on':'')+'" data-tab="'+t[0]+'">'+t[1]+'</button>'}).join('');
+  var v={overview:overview,invoices:invoices,reminders:reminders,customers:customers}[state.tab]();
+  document.getElementById('main').innerHTML=v+'<div class="note">Demo with fictional data. Reminders are simulated and no message is sent.</div>';
+}
+document.addEventListener('click',function(e){var t=e.target;
+  if(t.dataset.tab){state.tab=t.dataset.tab;render();window.scrollTo(0,0)}
+  else if(t.dataset.filter){state.filter=t.dataset.filter;render()}
+  else if(t.dataset.send){state.sent[t.dataset.send]=1;render()}});
+Promise.all([sb('plans?select=*'),sb('customers?select=*'),sb('subscriptions?select=*'),sb('invoices?select=*&limit=1000')]).then(function(a){
+  D=prep({plans:a[0],customers:a[1],subscriptions:a[2],invoices:a[3]});render();
+}).catch(function(e){document.getElementById('main').innerHTML='<div class="err">Could not load data: '+esc(e.message)+'</div>'});
+</script>
+</body>
+</html>
